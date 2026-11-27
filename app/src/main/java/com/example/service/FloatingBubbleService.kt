@@ -39,10 +39,13 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
 import com.example.ai.GeminiAgentEngine
+import com.example.data.ChatHistoryRepository
 import com.example.data.ChatSender
 import com.example.data.ChatStateHolder
 import com.example.speech.ContinuousSpeechController
 import com.example.ui.theme.ScreenBubbleAITheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,6 +65,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
 
     private lateinit var windowManager: WindowManager
     private lateinit var speechController: ContinuousSpeechController
+    private val chatRepository by lazy { ChatHistoryRepository(applicationContext) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var overlayView: ComposeView? = null
@@ -104,7 +108,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_OVERLAY -> {
-                stopSelf()
+                closeOverlayService()
                 return START_NOT_STICKY
             }
 
@@ -276,7 +280,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                             updateWindowLayoutSafe()
                         },
                         onMinimize = { collapseToBubble() },
-                        onCloseService = { stopSelf() },
+                        onCloseService = { closeOverlayService() },
                         onToggleMic = { toggleMicrophone() },
                         onToggleVision = { toggleScreenVision() },
                         onSendCommand = { command -> handleUserCommand(command) },
@@ -307,6 +311,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
 
     private fun collapseToBubble() {
         val p = windowLayoutParams ?: return
+        isGesturePassThroughState = false
         isExpandedState = false
         p.x = bubbleSavedX
         p.y = bubbleSavedY
@@ -314,6 +319,19 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         updateWindowLayoutSafe()
         snapBubbleToNearestEdge()
+    }
+
+    private fun closeOverlayService() {
+        ChatStateHolder.setOverlayRunning(false)
+        ChatStateHolder.setListening(false)
+        ChatStateHolder.setProcessingAi(false)
+        edgeSnapAnimator?.cancel()
+        runCatching { speechController.stop() }
+        overlayView?.let { view ->
+            runCatching { windowManager.removeViewImmediate(view) }
+        }
+        overlayView = null
+        stopSelf()
     }
 
     private fun snapBubbleToNearestEdge() {
@@ -392,6 +410,13 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         }
 
         serviceScope.launch {
+            if (Firebase.auth.currentUser != null) {
+                chatRepository.addChatMessage(
+                    sender = ChatSender.USER,
+                    text = commandText,
+                    source = "OVERLAY",
+                )
+            }
             ChatStateHolder.setProcessingAi(true)
             try {
                 val metrics = resources.displayMetrics
@@ -413,12 +438,28 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                             text = turn.replyText,
                             actionBadge = combinedBadge,
                         )
+                        if (Firebase.auth.currentUser != null) {
+                            chatRepository.addChatMessage(
+                                sender = ChatSender.AI,
+                                text = turn.replyText,
+                                actionBadge = combinedBadge,
+                                source = "OVERLAY",
+                            )
+                        }
                     },
                     onFailure = { error ->
+                        val errText = error.message ?: "Gagal menghubungi Gemini AI."
                         ChatStateHolder.addMessage(
                             sender = ChatSender.SYSTEM,
-                            text = error.message ?: "Gagal menghubungi Gemini AI.",
+                            text = errText,
                         )
+                        if (Firebase.auth.currentUser != null) {
+                            chatRepository.addChatMessage(
+                                sender = ChatSender.SYSTEM,
+                                text = errText,
+                                source = "OVERLAY",
+                            )
+                        }
                     },
                 )
             } finally {

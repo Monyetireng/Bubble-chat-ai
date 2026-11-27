@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidUserProfileCreate(data) {
+      return data.keys().hasAll(['displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+          && isValidString(data.displayName, 1, 100)
+          && isValidString(data.email, 0, 160)
+          && isValidString(data.photoUrl, 0, 500)
+          && data.createdAt is timestamp
+          && data.createdAt <= request.time
+          && data.updatedAt is timestamp
+          && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfileUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt'])
+          && isValidString(incoming().displayName, 1, 100)
+          && isValidString(incoming().email, 0, 160)
+          && isValidString(incoming().photoUrl, 0, 500)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt is timestamp
+          && incoming().updatedAt <= request.time;
+    }
+
+    function isValidChatMessageCreate(data, userId) {
+      return data.keys().hasAll(['userId', 'sender', 'text', 'actionBadge', 'source', 'createdAt'])
+          && data.keys().hasOnly(['userId', 'sender', 'text', 'actionBadge', 'source', 'createdAt'])
+          && data.userId == userId
+          && data.sender in ['USER', 'AI', 'SYSTEM']
+          && isValidString(data.text, 1, 4000)
+          && isValidString(data.actionBadge, 0, 300)
+          && data.source in ['APP', 'OVERLAY', 'SHARE']
+          && data.createdAt is timestamp
+          && data.createdAt <= request.time;
+    }
+
+    function isValidChatMessageUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['text', 'actionBadge'])
+          && isValidString(incoming().text, 1, 4000)
+          && isValidString(incoming().actionBadge, 0, 300)
+          && incoming().userId == existing().userId
+          && incoming().sender == existing().sender
+          && incoming().source == existing().source
+          && incoming().createdAt == existing().createdAt;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfileCreate(incoming());
+      allow update: if isOwner(userId) && isValidUserProfileUpdate();
+      allow delete: if isOwner(userId);
+
+      match /chatMessages/{messageId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidChatMessageCreate(incoming(), userId);
+        allow update: if isOwner(userId) && isValidChatMessageUpdate();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

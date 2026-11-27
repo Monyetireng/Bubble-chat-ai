@@ -11,9 +11,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.GeminiAgentEngine
+import com.example.data.ChatHistoryRepository
 import com.example.data.ChatSender
 import com.example.data.ChatStateHolder
 import com.example.service.BubbleAccessibilityService
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +33,8 @@ data class MainUiState(
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val chatRepository by lazy { ChatHistoryRepository(application) }
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -89,16 +94,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             append("Tolong analisis, jelaskan konteksnya, atau rangkum video YouTube ini secara ringkas dan menarik.")
         }
 
-        sendPromptToGemini(prompt, displayUserMessage = "Bagikan: $cleanText")
+        sendPromptToGemini(
+            prompt = prompt,
+            displayUserMessage = "Bagikan: $cleanText",
+            source = "SHARE",
+        )
     }
 
-    fun sendPromptToGemini(prompt: String, displayUserMessage: String = prompt) {
+    fun sendPromptToGemini(
+        prompt: String,
+        displayUserMessage: String = prompt,
+        source: String = "APP",
+    ) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty()) return
 
         ChatStateHolder.addMessage(ChatSender.USER, displayUserMessage)
 
         viewModelScope.launch {
+            if (Firebase.auth.currentUser != null) {
+                chatRepository.addChatMessage(
+                    sender = ChatSender.USER,
+                    text = displayUserMessage,
+                    source = source,
+                )
+            }
             ChatStateHolder.setProcessingAi(true)
             try {
                 val metrics = getApplication<Application>().resources.displayMetrics
@@ -118,11 +138,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             text = turn.replyText,
                             actionBadge = badge,
                         )
+                        if (Firebase.auth.currentUser != null) {
+                            chatRepository.addChatMessage(
+                                sender = ChatSender.AI,
+                                text = turn.replyText,
+                                actionBadge = badge,
+                                source = source,
+                            )
+                        }
                         _uiState.update { it.copy(statusNotice = null) }
                     },
                     onFailure = { error ->
                         val msg = error.message ?: "Gagal menghubungi Gemini AI."
                         ChatStateHolder.addMessage(ChatSender.SYSTEM, msg)
+                        if (Firebase.auth.currentUser != null) {
+                            chatRepository.addChatMessage(
+                                sender = ChatSender.SYSTEM,
+                                text = msg,
+                                source = source,
+                            )
+                        }
                         _uiState.update { it.copy(statusNotice = msg) }
                     },
                 )
@@ -132,6 +167,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Log.e(TAG, "Error running Gemini turn from MainViewModel", e)
                 val msg = e.localizedMessage ?: "Terjadi kesalahan saat memanggil Gemini."
                 ChatStateHolder.addMessage(ChatSender.SYSTEM, msg)
+                if (Firebase.auth.currentUser != null) {
+                    chatRepository.addChatMessage(
+                        sender = ChatSender.SYSTEM,
+                        text = msg,
+                        source = source,
+                    )
+                }
                 _uiState.update { it.copy(statusNotice = msg) }
             } finally {
                 ChatStateHolder.setProcessingAi(false)

@@ -60,6 +60,10 @@ object ChatStateHolder {
         }
     }
 
+    fun replaceMessagesFromCloud(cloudMessages: List<ChatMessage>) {
+        _messages.value = cloudMessages.takeLast(MAX_HISTORY)
+    }
+
     fun clearMessages() {
         _messages.value = emptyList()
         _lastActionLabel.value = null

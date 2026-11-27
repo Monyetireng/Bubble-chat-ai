@@ -25,10 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
@@ -75,6 +78,7 @@ import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldActive
 import com.example.ui.theme.IndigoAccent
+import com.example.viewmodel.FirestoreUiState
 import com.example.viewmodel.MainUiState
 
 private val GEMINI_TOOL_NAMES = listOf(
@@ -90,6 +94,8 @@ private val GEMINI_TOOL_NAMES = listOf(
 @Composable
 fun MainScreen(
     uiState: MainUiState,
+    userDisplayName: String,
+    userEmail: String,
     isOverlayRunning: Boolean,
     isScreenVisionActive: Boolean,
     isCursorActive: Boolean,
@@ -97,6 +103,7 @@ fun MainScreen(
     isProcessingAi: Boolean,
     isAccessibilityConnected: Boolean,
     chatMessages: List<ChatMessage>,
+    cloudMessagesState: FirestoreUiState<List<ChatMessage>>,
     onOpenOverlayPermission: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onToggleScreenVision: () -> Unit,
@@ -104,9 +111,20 @@ fun MainScreen(
     onToggleFloatingBubble: () -> Unit,
     onSendPrompt: (String) -> Unit,
     onClearChat: () -> Unit,
+    onSignOut: () -> Unit,
 ) {
     val accessibilityActive = uiState.isAccessibilityEnabled || isAccessibilityConnected
     var promptDraft by remember { mutableStateOf("") }
+    val displayedMessages = when (cloudMessagesState) {
+        is FirestoreUiState.Success -> {
+            if (cloudMessagesState.data.isNotEmpty() || chatMessages.isEmpty()) {
+                cloudMessagesState.data
+            } else {
+                chatMessages
+            }
+        }
+        else -> chatMessages
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -125,6 +143,16 @@ fun MainScreen(
                     .fillMaxWidth()
                     .widthIn(max = 640.dp),
             ) {
+                // 0. Signed-in Account & Firestore Sync Strip
+                item {
+                    AccountSyncStrip(
+                        displayName = userDisplayName,
+                        email = userEmail,
+                        isCloudSynced = cloudMessagesState is FirestoreUiState.Success,
+                        onSignOut = onSignOut,
+                    )
+                }
+
                 // 1. Hero Launch & Live Agent Status Card
                 item {
                     HeroControlCard(
@@ -354,7 +382,7 @@ fun MainScreen(
                                     text = "Gemini Tools & Log Agen",
                                     style = MaterialTheme.typography.titleLarge,
                                 )
-                                if (chatMessages.isNotEmpty()) {
+                                if (displayedMessages.isNotEmpty()) {
                                     TextButton(
                                         onClick = onClearChat,
                                         modifier = Modifier.testTag("btn_clear_chat"),
@@ -367,6 +395,22 @@ fun MainScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Reset")
                                     }
+                                }
+                            }
+
+                            if (cloudMessagesState is FirestoreUiState.Error) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = CoralAlert.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, CoralAlert.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "Sinkronisasi cloud: ${cloudMessagesState.message}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = CoralAlert,
+                                        modifier = Modifier.padding(10.dp),
+                                    )
                                 }
                             }
 
@@ -389,7 +433,22 @@ fun MainScreen(
                                 }
                             }
 
-                            if (chatMessages.isEmpty()) {
+                            if (cloudMessagesState is FirestoreUiState.Loading && displayedMessages.isEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = "Memuat riwayat chat dari Firestore...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else if (displayedMessages.isEmpty()) {
                                 Text(
                                     text = "Belum ada riwayat aksi. Aktifkan Floating Bubble dan beri perintah seperti \"Buka TikTok lalu scroll ke atas\" atau \"Lihat video YouTube ini dan jelaskan\".",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -397,7 +456,7 @@ fun MainScreen(
                                 )
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    chatMessages.takeLast(6).forEach { msg ->
+                                    displayedMessages.takeLast(6).forEach { msg ->
                                         val prefix = when (msg.sender) {
                                             ChatSender.USER -> "Anda"
                                             ChatSender.AI -> "Gemini"
@@ -431,6 +490,96 @@ fun MainScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountSyncStrip(
+    displayName: String,
+    email: String,
+    isCloudSynced: Boolean,
+    onSignOut: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(ElectricCyan.copy(alpha = 0.14f)),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = ElectricCyan,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = displayName.ifBlank { "Akun Google" },
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isCloudSynced) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDone,
+                            contentDescription = "Sinkronisasi Firestore aktif",
+                            tint = EmeraldActive,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (email.isNotBlank()) {
+                    Text(
+                        text = email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onSignOut,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("btn_sign_out"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Keluar",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }

@@ -329,109 +329,118 @@ private fun ExpandedMiniChatOverlay(
         shadowElevation = 14.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Draggable Header Bar
+            // Draggable Header Bar (drag handle isolated from Minimize & Close buttons)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF16203C).copy(alpha = 0.94f))
-                    .pointerInteropFilter { event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                headerDownRawX = event.rawX
-                                headerDownRawY = event.rawY
-                                onHeaderDragStart()
-                                true
-                            }
-
-                            MotionEvent.ACTION_MOVE -> {
-                                onHeaderDragDelta(
-                                    event.rawX - headerDownRawX,
-                                    event.rawY - headerDownRawY,
-                                )
-                                true
-                            }
-
-                            else -> false
-                        }
-                    }
-                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.DragIndicator,
-                    contentDescription = null,
-                    tint = Color(0xFF64748B),
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isAccessibilityConnected) EmeraldActive else AmberPending,
-                        ),
-                )
-                Spacer(modifier = Modifier.width(7.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ScreenBubbleAI",
-                        color = Color(0xFFF1F5F9),
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        .weight(1f)
+                        .pointerInteropFilter { event ->
+                            when (event.actionMasked) {
+                                MotionEvent.ACTION_DOWN -> {
+                                    headerDownRawX = event.rawX
+                                    headerDownRawY = event.rawY
+                                    onHeaderDragStart()
+                                    true
+                                }
+
+                                MotionEvent.ACTION_MOVE -> {
+                                    onHeaderDragDelta(
+                                        event.rawX - headerDownRawX,
+                                        event.rawY - headerDownRawY,
+                                    )
+                                    true
+                                }
+
+                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+
+                                else -> false
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragIndicator,
+                        contentDescription = null,
+                        tint = Color(0xFF64748B),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Text(
-                        text = when {
-                            isCursorActive -> "Menggerakkan Kursor..."
-                            isProcessingAi -> "Gemini sedang berpikir..."
-                            isListening -> "Mendengarkan suara..."
-                            isScreenVisionActive -> "Melihat Layar aktif"
-                            isAccessibilityConnected -> "Gemini & Kursor siap"
-                            else -> "Aksesibilitas belum aktif"
-                        },
-                        color = when {
-                            isCursorActive -> Color.White
-                            isProcessingAi -> ElectricCyan
-                            isListening -> CoralAlert
-                            isScreenVisionActive -> EmeraldActive
-                            isAccessibilityConnected -> EmeraldActive
-                            else -> AmberPending
-                        },
-                        fontFamily = PlusJakartaSansFontFamily,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isAccessibilityConnected) EmeraldActive else AmberPending,
+                            ),
                     )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ScreenBubbleAI",
+                            color = Color(0xFFF1F5F9),
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                isCursorActive -> "Menggerakkan Kursor..."
+                                isProcessingAi -> "Gemini sedang berpikir..."
+                                isListening -> "Mendengarkan suara..."
+                                isScreenVisionActive -> "Melihat Layar aktif"
+                                isAccessibilityConnected -> "Gemini & Kursor siap"
+                                else -> "Aksesibilitas belum aktif"
+                            },
+                            color = when {
+                                isCursorActive -> Color.White
+                                isProcessingAi -> ElectricCyan
+                                isListening -> CoralAlert
+                                isScreenVisionActive -> EmeraldActive
+                                isAccessibilityConnected -> EmeraldActive
+                                else -> AmberPending
+                            },
+                            fontFamily = PlusJakartaSansFontFamily,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 IconButton(
                     onClick = onMinimize,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("overlay_minimize_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CloseFullscreen,
                         contentDescription = stringResource(R.string.cd_minimize_overlay),
                         tint = Color(0xFFCBD5E1),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
                 IconButton(
                     onClick = onCloseService,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("overlay_close_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.cd_close_overlay),
                         tint = Color(0xFF94A3B8),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
