@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">ScreenBubbleAI</string>
+    <string name="accessibility_service_label">ScreenBubbleAI Screen Control</string>
+    <string name="accessibility_service_description">Memungkinkan ScreenBubbleAI membaca elemen UI layar aktif dan menjalankan aksi sentuh, geser, input teks, kembali, serta beranda sesuai perintah Anda.</string>
+    <string name="notification_channel_name">ScreenBubbleAI Overlay</string>
+    <string name="notification_channel_desc">Notifikasi aktif untuk gelembung asisten mengambang ScreenBubbleAI</string>
+    <string name="notification_title">ScreenBubbleAI Aktif</string>
+    <string name="notification_text">Ketuk gelembung mengambang untuk berbicara atau mengetik perintah layar.</string>
+    <string name="action_stop_overlay">Hentikan</string>
+    <string name="cd_bubble_icon">Ikon gelembung ScreenBubbleAI</string>
+    <string name="cd_mic_toggle">Aktifkan atau matikan mikrofon</string>
+    <string name="cd_send_message">Kirim perintah</string>
+    <string name="cd_minimize_overlay">Perkecil ke gelembung</string>
+    <string name="cd_close_overlay">Tutup layanan gelembung</string>
+    <string name="cd_toggle_api_key">Tampilkan atau sembunyikan API Key</string>
+</resources>

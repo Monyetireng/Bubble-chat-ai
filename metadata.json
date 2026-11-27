@@ -1,0 +1,6 @@
+{
+  "name": "ScreenBubbleAI",
+  "description": "Floating AI screen assistant with real-time speech recognition, AccessibilityService UI inspection/control, and Groq API integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
