@@ -25,31 +25,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -70,13 +65,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.ChatMessage
 import com.example.data.ChatSender
 import com.example.ui.theme.AmberPending
@@ -86,35 +77,36 @@ import com.example.ui.theme.EmeraldActive
 import com.example.ui.theme.IndigoAccent
 import com.example.viewmodel.MainUiState
 
-private val MODEL_PRESETS = listOf(
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
-    "meta-llama/llama-4-scout-17b-16e-instruct",
+private val GEMINI_TOOL_NAMES = listOf(
+    "tapAt(x, y)",
+    "swipe(direction)",
+    "inputText(text)",
+    "openApp(pkg)",
+    "pressBack()",
+    "pressHome()",
 )
-
-private val SUPPORTED_ACTIONS = listOf("tap", "swipe", "input", "back", "home", "none")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(
     uiState: MainUiState,
     isOverlayRunning: Boolean,
+    isScreenVisionActive: Boolean,
+    isCursorActive: Boolean,
+    isListening: Boolean,
+    isProcessingAi: Boolean,
     isAccessibilityConnected: Boolean,
     chatMessages: List<ChatMessage>,
-    onApiKeyChanged: (String) -> Unit,
-    onBaseUrlChanged: (String) -> Unit,
-    onModelNameChanged: (String) -> Unit,
-    onSelectModelPreset: (String) -> Unit,
-    onSaveSettings: () -> Unit,
-    onResetDefaults: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onToggleScreenVision: () -> Unit,
     onRequestMicPermission: () -> Unit,
     onToggleFloatingBubble: () -> Unit,
+    onSendPrompt: (String) -> Unit,
     onClearChat: () -> Unit,
 ) {
     val accessibilityActive = uiState.isAccessibilityEnabled || isAccessibilityConnected
-    var showApiKey by remember { mutableStateOf(false) }
+    var promptDraft by remember { mutableStateOf("") }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -133,19 +125,22 @@ fun MainScreen(
                     .fillMaxWidth()
                     .widthIn(max = 640.dp),
             ) {
-                // 1. Hero Launch Card
+                // 1. Hero Launch & Live Agent Status Card
                 item {
                     HeroControlCard(
                         isOverlayRunning = isOverlayRunning,
                         hasOverlayPermission = uiState.hasOverlayPermission,
                         accessibilityActive = accessibilityActive,
+                        isScreenVisionActive = isScreenVisionActive,
+                        isCursorActive = isCursorActive,
+                        isListening = isListening,
                         hasMicPermission = uiState.hasMicPermission,
-                        hasApiKey = uiState.apiKey.isNotBlank(),
                         onToggleFloatingBubble = onToggleFloatingBubble,
+                        onToggleScreenVision = onToggleScreenVision,
                     )
                 }
 
-                // 2. Permissions & Shortcuts Card
+                // 2. Permissions & Services Card
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -161,12 +156,12 @@ fun MainScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text = "Izin & Layanan Sistem",
+                                text = "Izin & Layanan Agentik",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Aktifkan izin Overlay dan Accessibility Service agar gelembung bisa membaca serta mengontrol layar.",
+                                text = "Aktifkan izin Overlay, Accessibility (untuk kursor putih virtual & sentuhan), serta Mode Lihat Layar agar Gemini bisa melihat layar dan YouTube secara langsung.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -174,7 +169,7 @@ fun MainScreen(
                             PermissionShortcutRow(
                                 icon = Icons.Rounded.Layers,
                                 title = "Izin Floating Overlay",
-                                subtitle = "Tampilkan gelembung di atas aplikasi lain",
+                                subtitle = "SYSTEM_ALERT_WINDOW di atas semua aplikasi",
                                 isGranted = uiState.hasOverlayPermission,
                                 buttonLabel = if (uiState.hasOverlayPermission) "Kelola" else "Izinkan",
                                 buttonTestTag = "btn_grant_overlay",
@@ -185,8 +180,8 @@ fun MainScreen(
 
                             PermissionShortcutRow(
                                 icon = Icons.Rounded.AccessibilityNew,
-                                title = "Accessibility Service",
-                                subtitle = "ScreenControlService untuk baca & kontrol layar",
+                                title = "BubbleAccessibilityService",
+                                subtitle = "Kursor mouse putih virtual + kontrol klik/swipe/ketik",
                                 isGranted = accessibilityActive,
                                 buttonLabel = if (accessibilityActive) "Terhubung" else "Aktifkan",
                                 buttonTestTag = "btn_open_accessibility",
@@ -196,9 +191,21 @@ fun MainScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
                             PermissionShortcutRow(
+                                icon = Icons.Rounded.RemoveRedEye,
+                                title = "Mode Lihat Layar (Vision)",
+                                subtitle = "MediaProjection 1 frame / 1,5 detik untuk layar & YouTube",
+                                isGranted = isScreenVisionActive,
+                                buttonLabel = if (isScreenVisionActive) "Matikan" else "Aktifkan",
+                                buttonTestTag = "btn_toggle_vision",
+                                onClick = onToggleScreenVision,
+                            )
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                            PermissionShortcutRow(
                                 icon = Icons.Rounded.Mic,
                                 title = "Izin Mikrofon (STT)",
-                                subtitle = "Mendengarkan suara real-time tanpa TTS",
+                                subtitle = "SpeechRecognizer real-time saat bubble aktif",
                                 isGranted = uiState.hasMicPermission,
                                 buttonLabel = if (uiState.hasMicPermission) "Aktif" else "Izinkan",
                                 buttonTestTag = "btn_grant_mic",
@@ -208,7 +215,7 @@ fun MainScreen(
                     }
                 }
 
-                // 3. Groq AI Configuration Card (SharedPreferences)
+                // 3. Gemini Multimodal & YouTube Share Card
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -228,162 +235,102 @@ fun MainScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    imageVector = Icons.Rounded.PlayCircleOutline,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
-                                    text = "Pengaturan Otak AI (Groq API)",
+                                    text = "Gemini Multimodal & YouTube Vision",
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
 
-                            OutlinedTextField(
-                                value = uiState.apiKey,
-                                onValueChange = onApiKeyChanged,
-                                label = { Text("API Key Groq") },
-                                placeholder = { Text("gsk_...") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Key, contentDescription = null)
-                                },
-                                trailingIcon = {
-                                    IconButton(onClick = { showApiKey = !showApiKey }) {
-                                        Icon(
-                                            imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = stringResource(R.string.cd_toggle_api_key),
-                                        )
-                                    }
-                                },
-                                visualTransformation = if (showApiKey) {
-                                    VisualTransformation.None
-                                } else {
-                                    PasswordVisualTransformation()
-                                },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("input_api_key"),
+                            Text(
+                                text = "Bagikan tautan video dari YouTube ke ScreenBubbleAI (Share -> ScreenBubbleAI), atau tempel URL/perintah langsung di bawah untuk dianalisis oleh Gemini 3.8 Flash.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
 
-                            OutlinedTextField(
-                                value = uiState.baseUrl,
-                                onValueChange = onBaseUrlChanged,
-                                label = { Text("Base URL Endpoint") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Link, contentDescription = null)
-                                },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("input_base_url"),
-                            )
-
-                            OutlinedTextField(
-                                value = uiState.modelName,
-                                onValueChange = onModelNameChanged,
-                                label = { Text("Nama Model") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Memory, contentDescription = null)
-                                },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("input_model_name"),
-                            )
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                MODEL_PRESETS.forEach { preset ->
-                                    val selected = uiState.modelName == preset
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { onSelectModelPreset(preset) },
-                                        label = {
-                                            Text(
-                                                text = preset,
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                            selectedLabelColor = MaterialTheme.colorScheme.primary,
-                                        ),
+                            AnimatedVisibility(visible = !uiState.sharedYoutubeUrl.isNullOrBlank()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = ElectricCyan.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "Tautan YouTube terakhir: ${uiState.sharedYoutubeUrl}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(10.dp),
                                     )
                                 }
                             }
 
-                            AnimatedVisibility(visible = uiState.saveBannerMessage != null) {
+                            AnimatedVisibility(visible = !uiState.statusNotice.isNullOrBlank()) {
                                 Surface(
                                     shape = MaterialTheme.shapes.small,
-                                    color = EmeraldActive.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, EmeraldActive.copy(alpha = 0.4f)),
+                                    color = AmberPending.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, AmberPending.copy(alpha = 0.45f)),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = EmeraldActive,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = uiState.saveBannerMessage.orEmpty(),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
+                                    Text(
+                                        text = uiState.statusNotice.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(10.dp),
+                                    )
                                 }
                             }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                            OutlinedTextField(
+                                value = promptDraft,
+                                onValueChange = { promptDraft = it },
+                                label = { Text("Tanya Gemini atau tempel link YouTube") },
+                                placeholder = { Text("https://youtube.com/... atau 'Apa yang ada di layar?'") },
+                                singleLine = false,
+                                maxLines = 3,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_youtube_or_prompt"),
+                            )
+
+                            Button(
+                                onClick = {
+                                    val text = promptDraft.trim()
+                                    if (text.isNotEmpty()) {
+                                        promptDraft = ""
+                                        onSendPrompt(text)
+                                    }
+                                },
+                                enabled = promptDraft.isNotBlank() && !isProcessingAi,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_analyze_youtube"),
                             ) {
-                                Button(
-                                    onClick = onSaveSettings,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("btn_save_settings"),
-                                ) {
+                                if (isProcessingAi) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Gemini Memproses...")
+                                } else {
                                     Icon(
-                                        imageVector = Icons.Rounded.Save,
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Simpan")
-                                }
-
-                                OutlinedButton(
-                                    onClick = onResetDefaults,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("btn_reset_settings"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.RestartAlt,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Default")
+                                    Text("Kirim ke Gemini")
                                 }
                             }
                         }
                     }
                 }
 
-                // 4. Supported Actions & Recent Session Log Card
+                // 4. Function Calling Tools & Live Activity Log
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -404,7 +351,7 @@ fun MainScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "Kontrol Layar & Log Obrolan",
+                                    text = "Gemini Tools & Log Agen",
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                                 if (chatMessages.isNotEmpty()) {
@@ -418,7 +365,7 @@ fun MainScreen(
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Bersihkan")
+                                        Text("Reset")
                                     }
                                 }
                             }
@@ -427,13 +374,13 @@ fun MainScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                SUPPORTED_ACTIONS.forEach { action ->
+                                GEMINI_TOOL_NAMES.forEach { toolName ->
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
                                         color = MaterialTheme.colorScheme.surfaceVariant,
                                     ) {
                                         Text(
-                                            text = action,
+                                            text = toolName,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -444,16 +391,16 @@ fun MainScreen(
 
                             if (chatMessages.isEmpty()) {
                                 Text(
-                                    text = "Belum ada aktivitas. Jalankan gelembung mengambang lalu ketuk untuk berbicara atau mengetik perintah (AI membalas hanya via teks).",
+                                    text = "Belum ada riwayat aksi. Aktifkan Floating Bubble dan beri perintah seperti \"Buka TikTok lalu scroll ke atas\" atau \"Lihat video YouTube ini dan jelaskan\".",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    chatMessages.takeLast(5).forEach { msg ->
+                                    chatMessages.takeLast(6).forEach { msg ->
                                         val prefix = when (msg.sender) {
                                             ChatSender.USER -> "Anda"
-                                            ChatSender.AI -> "AI"
+                                            ChatSender.AI -> "Gemini"
                                             ChatSender.SYSTEM -> "Info"
                                         }
                                         Surface(
@@ -465,11 +412,11 @@ fun MainScreen(
                                                 Text(
                                                     text = "$prefix: ${msg.text}",
                                                     style = MaterialTheme.typography.bodyMedium,
-                                                    maxLines = 2,
+                                                    maxLines = 4,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 if (!msg.actionBadge.isNullOrBlank()) {
-                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Spacer(modifier = Modifier.height(4.dp))
                                                     Text(
                                                         text = msg.actionBadge,
                                                         style = MaterialTheme.typography.labelSmall,
@@ -494,9 +441,12 @@ private fun HeroControlCard(
     isOverlayRunning: Boolean,
     hasOverlayPermission: Boolean,
     accessibilityActive: Boolean,
+    isScreenVisionActive: Boolean,
+    isCursorActive: Boolean,
+    isListening: Boolean,
     hasMicPermission: Boolean,
-    hasApiKey: Boolean,
     onToggleFloatingBubble: () -> Unit,
+    onToggleScreenVision: () -> Unit,
 ) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -510,11 +460,10 @@ private fun HeroControlCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Decorative atmosphere glow
             Canvas(modifier = Modifier.matchParentSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(ElectricCyan.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(ElectricCyan.copy(alpha = 0.18f), Color.Transparent),
                         center = Offset(size.width * 0.9f, size.height * 0.15f),
                         radius = size.width * 0.55f,
                     ),
@@ -538,9 +487,7 @@ private fun HeroControlCard(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(ElectricCyan, IndigoAccent)),
-                            ),
+                            .background(Brush.linearGradient(listOf(ElectricCyan, IndigoAccent))),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -557,7 +504,7 @@ private fun HeroControlCard(
                             color = Color(0xFFF8FAFC),
                         )
                         Text(
-                            text = "Asisten layar mengambang & STT real-time (tanpa suara AI)",
+                            text = "Asisten agentik Gemini Multimodal + Kursor Putih Otonom",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFF94A3B8),
                         )
@@ -568,39 +515,66 @@ private fun HeroControlCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    ReadinessPill("Overlay", hasOverlayPermission, Modifier.weight(1f))
-                    ReadinessPill("Layar", accessibilityActive, Modifier.weight(1f))
-                    ReadinessPill("Mic", hasMicPermission, Modifier.weight(1f))
-                    ReadinessPill("Key", hasApiKey, Modifier.weight(1f))
+                    ReadinessPill("Overlay", hasOverlayPermission, ElectricCyan, Modifier.weight(1f))
+                    ReadinessPill("Kursor", accessibilityActive || isCursorActive, Color.White, Modifier.weight(1f))
+                    ReadinessPill("Vision", isScreenVisionActive, EmeraldActive, Modifier.weight(1f))
+                    ReadinessPill("Mic", hasMicPermission || isListening, CoralAlert, Modifier.weight(1f))
                 }
 
-                Button(
-                    onClick = onToggleFloatingBubble,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isOverlayRunning) CoralAlert else ElectricCyan,
-                        contentColor = if (isOverlayRunning) Color.White else Color(0xFF0B1020),
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("toggle_bubble_button"),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = if (isOverlayRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isOverlayRunning) {
-                            "Hentikan Floating Bubble"
-                        } else if (hasOverlayPermission) {
-                            "Aktifkan Floating Bubble"
-                        } else {
-                            "Izinkan & Aktifkan Bubble"
-                        },
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Button(
+                        onClick = onToggleFloatingBubble,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isOverlayRunning) CoralAlert else ElectricCyan,
+                            contentColor = if (isOverlayRunning) Color.White else Color(0xFF0B1020),
+                        ),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .testTag("toggle_bubble_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isOverlayRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isOverlayRunning) "Hentikan Bubble" else "Aktifkan Bubble",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onToggleScreenVision,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isScreenVisionActive) EmeraldActive else ElectricCyan.copy(alpha = 0.5f),
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (isScreenVisionActive) EmeraldActive else Color(0xFFF1F5F9),
+                        ),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("hero_vision_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isScreenVisionActive) Icons.Rounded.RemoveRedEye else Icons.Rounded.Mouse,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isScreenVisionActive) "Vision ON" else "Lihat Layar",
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -611,9 +585,10 @@ private fun HeroControlCard(
 private fun ReadinessPill(
     label: String,
     ready: Boolean,
+    activeTint: Color,
     modifier: Modifier = Modifier,
 ) {
-    val tint = if (ready) EmeraldActive else AmberPending
+    val tint = if (ready) activeTint else AmberPending
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = tint.copy(alpha = 0.14f),

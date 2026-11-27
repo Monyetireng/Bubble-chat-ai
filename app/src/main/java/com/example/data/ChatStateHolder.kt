@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.graphics.Bitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,7 @@ data class ChatMessage(
 )
 
 object ChatStateHolder {
-    private const val MAX_HISTORY = 50
+    private const val MAX_HISTORY = 60
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -37,6 +38,12 @@ object ChatStateHolder {
 
     private val _isOverlayRunning = MutableStateFlow(false)
     val isOverlayRunning: StateFlow<Boolean> = _isOverlayRunning.asStateFlow()
+
+    private val _isScreenVisionActive = MutableStateFlow(false)
+    val isScreenVisionActive: StateFlow<Boolean> = _isScreenVisionActive.asStateFlow()
+
+    private val _isCursorActive = MutableStateFlow(false)
+    val isCursorActive: StateFlow<Boolean> = _isCursorActive.asStateFlow()
 
     private val _lastActionLabel = MutableStateFlow<String?>(null)
     val lastActionLabel: StateFlow<String?> = _lastActionLabel.asStateFlow()
@@ -77,11 +84,41 @@ object ChatStateHolder {
         _isOverlayRunning.value = running
     }
 
+    fun setScreenVisionActive(active: Boolean) {
+        _isScreenVisionActive.value = active
+    }
+
+    fun setCursorActive(active: Boolean) {
+        _isCursorActive.value = active
+    }
+
     fun setLastActionLabel(label: String?) {
         _lastActionLabel.value = label
     }
 
     fun setSpeechStatusNote(note: String?) {
         _speechStatusNote.value = note
+    }
+}
+
+object ScreenVisionStateHolder {
+    private val _latestFrame = MutableStateFlow<Bitmap?>(null)
+    val latestFrame: StateFlow<Bitmap?> = _latestFrame.asStateFlow()
+
+    private val _lastFrameTimestampMs = MutableStateFlow(0L)
+    val lastFrameTimestampMs: StateFlow<Long> = _lastFrameTimestampMs.asStateFlow()
+
+    fun updateFrame(bitmap: Bitmap) {
+        val previous = _latestFrame.value
+        _latestFrame.value = bitmap
+        _lastFrameTimestampMs.value = System.currentTimeMillis()
+        if (previous != null && previous !== bitmap && !previous.isRecycled) {
+            // Keep safe; Compose/Gemini copies or compresses quickly, GC handles unreferenced bitmaps cleanly.
+        }
+    }
+
+    fun clearFrame() {
+        _latestFrame.value = null
+        _lastFrameTimestampMs.value = 0L
     }
 }

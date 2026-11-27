@@ -38,11 +38,9 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
-import com.example.ai.AiActionCommand
-import com.example.ai.GroqAiClient
+import com.example.ai.GeminiAgentEngine
 import com.example.data.ChatSender
 import com.example.data.ChatStateHolder
-import com.example.data.SettingsRepository
 import com.example.speech.ContinuousSpeechController
 import com.example.ui.theme.ScreenBubbleAITheme
 import kotlinx.coroutines.CoroutineScope
@@ -63,9 +61,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
     override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
 
     private lateinit var windowManager: WindowManager
-    private lateinit var settingsRepository: SettingsRepository
     private lateinit var speechController: ContinuousSpeechController
-    private val groqAiClient = GroqAiClient()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var overlayView: ComposeView? = null
@@ -74,6 +70,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
 
     private var isExpandedState by mutableStateOf(false)
     private var isGesturePassThroughState by mutableStateOf(false)
+    private var savedFlagsBeforePassThrough: Int = 0
 
     private var dragStartWindowX = 0
     private var dragStartWindowY = 0
@@ -86,7 +83,6 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        settingsRepository = SettingsRepository(this)
 
         speechController = ContinuousSpeechController(
             context = this,
@@ -106,9 +102,19 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP_OVERLAY) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP_OVERLAY -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            ACTION_SUBMIT_PROMPT -> {
+                val prompt = intent.getStringExtra(EXTRA_PROMPT).orEmpty()
+                if (prompt.isNotBlank()) {
+                    if (!isExpandedState) expandOverlay()
+                    handleUserCommand(prompt)
+                }
+            }
         }
         return START_STICKY
     }
@@ -218,8 +224,10 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                 val messages by ChatStateHolder.messages.collectAsStateWithLifecycle()
                 val partialSpeech by ChatStateHolder.partialSpeechText.collectAsStateWithLifecycle()
                 val isListening by ChatStateHolder.isListening.collectAsStateWithLifecycle()
+                val isScreenVisionActive by ChatStateHolder.isScreenVisionActive.collectAsStateWithLifecycle()
+                val isCursorActive by ChatStateHolder.isCursorActive.collectAsStateWithLifecycle()
                 val isProcessingAi by ChatStateHolder.isProcessingAi.collectAsStateWithLifecycle()
-                val isAccessibilityConnected by ScreenControlService.isConnected.collectAsStateWithLifecycle()
+                val isAccessibilityConnected by BubbleAccessibilityService.isConnected.collectAsStateWithLifecycle()
                 val speechNote by ChatStateHolder.speechStatusNote.collectAsStateWithLifecycle()
 
                 ScreenBubbleAITheme(darkTheme = true) {
@@ -229,6 +237,8 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                         messages = messages,
                         partialSpeechText = partialSpeech,
                         isListening = isListening,
+                        isScreenVisionActive = isScreenVisionActive,
+                        isCursorActive = isCursorActive,
                         isProcessingAi = isProcessingAi,
                         isAccessibilityConnected = isAccessibilityConnected,
                         speechStatusNote = speechNote,
@@ -242,8 +252,8 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                         onBubbleDragDelta = { dx, dy ->
                             val p = windowLayoutParams ?: return@FloatingOverlayContent
                             val metrics = resources.displayMetrics
-                            val maxX = (metrics.widthPixels - dpToPx(64)).coerceAtLeast(0)
-                            val maxY = (metrics.heightPixels - dpToPx(64)).coerceAtLeast(0)
+                            val maxX = (metrics.widthPixels - dpToPx(66)).coerceAtLeast(0)
+                            val maxY = (metrics.heightPixels - dpToPx(66)).coerceAtLeast(0)
                             p.x = (dragStartWindowX + dx.toInt()).coerceIn(0, maxX)
                             p.y = (dragStartWindowY + dy.toInt()).coerceIn(0, maxY)
                             bubbleSavedX = p.x
@@ -259,8 +269,8 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                         onHeaderDragDelta = { dx, dy ->
                             val p = windowLayoutParams ?: return@FloatingOverlayContent
                             val metrics = resources.displayMetrics
-                            val maxX = (metrics.widthPixels - dpToPx(316)).coerceAtLeast(0)
-                            val maxY = (metrics.heightPixels - dpToPx(240)).coerceAtLeast(0)
+                            val maxX = (metrics.widthPixels - dpToPx(326)).coerceAtLeast(0)
+                            val maxY = (metrics.heightPixels - dpToPx(260)).coerceAtLeast(0)
                             p.x = (dragStartWindowX + dx.toInt()).coerceIn(0, maxX)
                             p.y = (dragStartWindowY + dy.toInt()).coerceIn(0, maxY)
                             updateWindowLayoutSafe()
@@ -268,6 +278,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
                         onMinimize = { collapseToBubble() },
                         onCloseService = { stopSelf() },
                         onToggleMic = { toggleMicrophone() },
+                        onToggleVision = { toggleScreenVision() },
                         onSendCommand = { command -> handleUserCommand(command) },
                     )
                 }
@@ -285,9 +296,9 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         isExpandedState = true
 
         val metrics = resources.displayMetrics
-        val panelWidthPx = dpToPx(316)
+        val panelWidthPx = dpToPx(326)
         p.x = ((metrics.widthPixels - panelWidthPx) / 2).coerceAtLeast(dpToPx(8))
-        p.y = p.y.coerceIn(dpToPx(48), (metrics.heightPixels - dpToPx(410)).coerceAtLeast(dpToPx(48)))
+        p.y = p.y.coerceIn(dpToPx(48), (metrics.heightPixels - dpToPx(430)).coerceAtLeast(dpToPx(48)))
         p.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -308,7 +319,7 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
     private fun snapBubbleToNearestEdge() {
         val p = windowLayoutParams ?: return
         val metrics = resources.displayMetrics
-        val bubbleWidthPx = dpToPx(64)
+        val bubbleWidthPx = dpToPx(66)
         val marginPx = dpToPx(10)
         val midScreen = metrics.widthPixels / 2
         val targetX = if (p.x + bubbleWidthPx / 2 < midScreen) {
@@ -355,6 +366,20 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         speechController.start()
     }
 
+    private fun toggleScreenVision() {
+        if (ChatStateHolder.isScreenVisionActive.value) {
+            ScreenCaptureService.stop(this)
+            ChatStateHolder.addMessage(ChatSender.SYSTEM, "Mode Lihat Layar dimatikan.")
+            return
+        }
+
+        val requestIntent = Intent(this, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_REQUEST_SCREEN_CAPTURE
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(requestIntent)
+    }
+
     private fun handleUserCommand(rawCommand: String) {
         val commandText = rawCommand.trim()
         if (commandText.isEmpty()) return
@@ -362,123 +387,70 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         ChatStateHolder.addMessage(ChatSender.USER, commandText)
 
         if (ChatStateHolder.isProcessingAi.value) {
-            ChatStateHolder.addMessage(ChatSender.SYSTEM, "Sedang memproses perintah sebelumnya...")
+            ChatStateHolder.addMessage(ChatSender.SYSTEM, "Gemini sedang memproses perintah sebelumnya...")
             return
         }
 
         serviceScope.launch {
             ChatStateHolder.setProcessingAi(true)
             try {
-                val accessibility = ScreenControlService.instance
-                val screenElements = accessibility?.getScreenElements().orEmpty()
-                val elementsText = accessibility?.formatElementsForPrompt(screenElements)
-                    ?: "(ScreenControlService Accessibility belum aktif)"
-
                 val metrics = resources.displayMetrics
-                val settings = settingsRepository.getCurrentSettings()
-                val history = ChatStateHolder.messages.value
-
-                val result = groqAiClient.requestScreenAction(
-                    settings = settings,
-                    userCommand = commandText,
-                    screenElementsSummary = elementsText,
+                val result = GeminiAgentEngine.processUserTurn(
+                    userInput = commandText,
                     screenWidth = metrics.widthPixels,
                     screenHeight = metrics.heightPixels,
-                    recentHistory = history,
+                    isVisionActive = ChatStateHolder.isScreenVisionActive.value,
+                    onBeforeGesture = { enableTouchPassThrough() },
+                    onAfterGesture = { restoreTouchability() },
+                    onActionExecuted = { badge -> ChatStateHolder.setLastActionLabel(badge) },
                 )
 
                 result.fold(
-                    onSuccess = { aiCmd ->
-                        val actionBadge = executeScreenAction(aiCmd, accessibility)
-                        ChatStateHolder.setLastActionLabel(actionBadge)
+                    onSuccess = { turn ->
+                        val combinedBadge = turn.executedActions.takeIf { it.isNotEmpty() }?.joinToString(" • ")
                         ChatStateHolder.addMessage(
                             sender = ChatSender.AI,
-                            text = aiCmd.reply,
-                            actionBadge = actionBadge,
+                            text = turn.replyText,
+                            actionBadge = combinedBadge,
                         )
                     },
                     onFailure = { error ->
                         ChatStateHolder.addMessage(
                             sender = ChatSender.SYSTEM,
-                            text = error.message ?: "Gagal menghubungi API AI.",
+                            text = error.message ?: "Gagal menghubungi Gemini AI.",
                         )
                     },
                 )
             } finally {
+                restoreTouchability()
                 ChatStateHolder.setProcessingAi(false)
             }
         }
     }
 
-    private suspend fun executeScreenAction(
-        cmd: AiActionCommand,
-        accessibility: ScreenControlService?,
-    ): String? {
-        if (cmd.action == "none") return null
-
-        if (accessibility == null) {
-            ChatStateHolder.addMessage(
-                sender = ChatSender.SYSTEM,
-                text = "Aksi '${cmd.action}' dilewati karena Accessibility Service belum diaktifkan.",
-            )
-            return "NO ACCESSIBILITY"
-        }
-
-        return when (cmd.action) {
-            "tap" -> {
-                withTouchPassThrough {
-                    accessibility.tap(cmd.x, cmd.y)
-                }
-                "TAP (${cmd.x}, ${cmd.y})"
-            }
-
-            "swipe" -> {
-                withTouchPassThrough(durationMs = 520L) {
-                    accessibility.swipe(cmd.x, cmd.y, cmd.x2, cmd.y2, 350L)
-                }
-                "SWIPE (${cmd.x},${cmd.y})→(${cmd.x2},${cmd.y2})"
-            }
-
-            "input" -> {
-                withTouchPassThrough(durationMs = 550L) {
-                    accessibility.inputText(cmd.x, cmd.y, cmd.text)
-                }
-                "INPUT \"${cmd.text.take(24)}\""
-            }
-
-            "back" -> {
-                accessibility.pressBack()
-                "BACK"
-            }
-
-            "home" -> {
-                accessibility.pressHome()
-                "HOME"
-            }
-
-            else -> null
-        }
-    }
-
-    /**
-     * Briefly makes the overlay non-touchable while a screen gesture is dispatched
-     * so coordinates beneath the floating panel still reach the underlying application.
-     */
-    private suspend fun withTouchPassThrough(durationMs: Long = 380L, block: () -> Unit) {
-        val p = windowLayoutParams
-        val previousFlags = p?.flags ?: 0
-        if (p != null && isExpandedState) {
+    private suspend fun enableTouchPassThrough() {
+        val p = windowLayoutParams ?: return
+        if (isExpandedState && !isGesturePassThroughState) {
+            savedFlagsBeforePassThrough = p.flags
             isGesturePassThroughState = true
             p.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
             updateWindowLayoutSafe()
-            delay(60L)
+            delay(50L)
         }
-        block()
-        if (p != null && isExpandedState) {
-            delay(durationMs)
-            p.flags = previousFlags
+    }
+
+    private fun restoreTouchability() {
+        val p = windowLayoutParams ?: return
+        if (isGesturePassThroughState) {
+            p.flags = if (savedFlagsBeforePassThrough != 0) {
+                savedFlagsBeforePassThrough
+            } else {
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            }
             isGesturePassThroughState = false
             updateWindowLayoutSafe()
         }
@@ -500,9 +472,19 @@ class FloatingBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Sa
         private const val CHANNEL_ID = "screen_bubble_overlay_channel"
         private const val NOTIFICATION_ID = 1042
         const val ACTION_STOP_OVERLAY = "com.example.ACTION_STOP_OVERLAY"
+        const val ACTION_SUBMIT_PROMPT = "com.example.ACTION_SUBMIT_PROMPT"
+        const val EXTRA_PROMPT = "extra_prompt"
 
         fun start(context: Context) {
             val intent = Intent(context, FloatingBubbleService::class.java)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun submitPrompt(context: Context, prompt: String) {
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                action = ACTION_SUBMIT_PROMPT
+                putExtra(EXTRA_PROMPT, prompt)
+            }
             ContextCompat.startForegroundService(context, intent)
         }
 

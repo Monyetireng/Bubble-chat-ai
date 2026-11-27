@@ -1,16 +1,21 @@
 <resources>
     <string name="app_name">ScreenBubbleAI</string>
-    <string name="accessibility_service_label">ScreenBubbleAI Screen Control</string>
-    <string name="accessibility_service_description">Memungkinkan ScreenBubbleAI membaca elemen UI layar aktif dan menjalankan aksi sentuh, geser, input teks, kembali, serta beranda sesuai perintah Anda.</string>
+    <string name="accessibility_service_label">ScreenBubbleAI Cursor &amp; Control</string>
+    <string name="accessibility_service_description">Memungkinkan ScreenBubbleAI menampilkan kursor mouse putih virtual, membaca elemen UI layar, serta mengetuk, menggeser, mengetik, dan membuka aplikasi sesuai perintah Anda.</string>
     <string name="notification_channel_name">ScreenBubbleAI Overlay</string>
-    <string name="notification_channel_desc">Notifikasi aktif untuk gelembung asisten mengambang ScreenBubbleAI</string>
+    <string name="notification_channel_desc">Notifikasi aktif untuk gelembung asisten agentik ScreenBubbleAI</string>
     <string name="notification_title">ScreenBubbleAI Aktif</string>
-    <string name="notification_text">Ketuk gelembung mengambang untuk berbicara atau mengetik perintah layar.</string>
+    <string name="notification_text">Ketuk gelembung untuk mengobrol, melihat layar, atau mengontrol aplikasi.</string>
+    <string name="screen_capture_channel_name">ScreenBubbleAI Vision</string>
+    <string name="screen_capture_channel_desc">Menangkap frame layar berkala untuk pemahaman visual Gemini &amp; YouTube</string>
+    <string name="screen_capture_notification_title">Mode Lihat Layar Aktif</string>
+    <string name="screen_capture_notification_text">ScreenBubbleAI menangkap frame layar secara berkala untuk dianalisis Gemini.</string>
     <string name="action_stop_overlay">Hentikan</string>
+    <string name="action_stop_vision">Matikan Lihat Layar</string>
     <string name="cd_bubble_icon">Ikon gelembung ScreenBubbleAI</string>
     <string name="cd_mic_toggle">Aktifkan atau matikan mikrofon</string>
+    <string name="cd_vision_toggle">Aktifkan atau matikan mode Lihat Layar</string>
     <string name="cd_send_message">Kirim perintah</string>
     <string name="cd_minimize_overlay">Perkecil ke gelembung</string>
     <string name="cd_close_overlay">Tutup layanan gelembung</string>
-    <string name="cd_toggle_api_key">Tampilkan atau sembunyikan API Key</string>
 </resources>

@@ -1,11 +1,9 @@
 package com.example
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import com.example.ai.GroqAiClient
-import com.example.data.AiSettings
-import com.example.data.SettingsRepository
+import com.example.data.ChatSender
+import com.example.data.ChatStateHolder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,49 +14,25 @@ import org.robolectric.annotation.Config
 class ScreenBubbleUnitTests {
 
     @Test
-    fun `settings repository persists and resets defaults`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val repo = SettingsRepository(context)
+    fun `chat state holder tracks messages and vision cursor indicators`() {
+        ChatStateHolder.clearMessages()
+        ChatStateHolder.setScreenVisionActive(true)
+        ChatStateHolder.setCursorActive(true)
 
-        val initial = repo.getCurrentSettings()
-        assertEquals(AiSettings.DEFAULT_BASE_URL, initial.baseUrl)
-        assertEquals(AiSettings.DEFAULT_MODEL_NAME, initial.modelName)
-
-        repo.saveSettings(
-            apiKey = "gsk_test_123",
-            baseUrl = "https://custom.endpoint/v1/chat/completions",
-            modelName = "llama-3.1-8b-instant",
+        ChatStateHolder.addMessage(ChatSender.USER, "Scroll TikTok ke bawah")
+        ChatStateHolder.addMessage(
+            sender = ChatSender.AI,
+            text = "Siap, menggeser layar TikTok ke video berikutnya.",
+            actionBadge = "SWIPE UP",
         )
-        val reloaded = repo.getCurrentSettings()
-        assertEquals("gsk_test_123", reloaded.apiKey)
-        assertEquals("https://custom.endpoint/v1/chat/completions", reloaded.baseUrl)
-        assertEquals("llama-3.1-8b-instant", reloaded.modelName)
 
-        val reset = repo.resetDefaults()
-        assertEquals("gsk_test_123", reset.apiKey)
-        assertEquals(AiSettings.DEFAULT_BASE_URL, reset.baseUrl)
-        assertEquals(AiSettings.DEFAULT_MODEL_NAME, reset.modelName)
-    }
+        assertTrue(ChatStateHolder.isScreenVisionActive.value)
+        assertTrue(ChatStateHolder.isCursorActive.value)
+        assertEquals(2, ChatStateHolder.messages.value.size)
+        assertEquals("SWIPE UP", ChatStateHolder.messages.value.last().actionBadge)
 
-    @Test
-    fun `groq client parses strict and fenced json action responses`() {
-        val client = GroqAiClient()
-        val tapCmd = client.parseActionJson(
-            """{"reply":"Mengetuk tombol Masuk","action":"tap","x":540,"y":1120,"x2":0,"y2":0,"text":""}""",
-        )
-        assertEquals("Mengetuk tombol Masuk", tapCmd.reply)
-        assertEquals("tap", tapCmd.action)
-        assertEquals(540, tapCmd.x)
-        assertEquals(1120, tapCmd.y)
-
-        val fencedInput = client.parseActionJson(
-            """
-            ```json
-            {"reply":"Mengisi pencarian","action":"input","x":300,"y":200,"x2":0,"y2":0,"text":"cuaca jakarta"}
-            ```
-            """.trimIndent(),
-        )
-        assertEquals("input", fencedInput.action)
-        assertEquals("cuaca jakarta", fencedInput.text)
+        ChatStateHolder.setScreenVisionActive(false)
+        ChatStateHolder.setCursorActive(false)
+        ChatStateHolder.clearMessages()
     }
 }
